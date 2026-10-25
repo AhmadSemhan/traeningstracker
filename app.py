@@ -3,6 +3,7 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
+REMINDER_DAGE = 21
 
 st.title("Min træningstracker")
 st.write("velkommen til min træningstracker! Her kan du logge dine træningssessioner og holde styr på dine fremskridt.")
@@ -31,6 +32,16 @@ GROUP BY log.ovelse_id
 """, forbindelse)
 st.dataframe(pr, hide_index=True)
 
+skal_testes = pr[pr["dage_siden"] >= REMINDER_DAGE]
+
+st.subheader("Øvelser der venter på ny PR-test")
+
+if skal_testes.empty:
+    st.success("Du er helt up to date med dine PR-tests")
+else:
+    for raekke in skal_testes.itertuples():
+     st.warning(f"{raekke.navn}: {raekke.dage_siden} dage siden sidste test")
+
 
 st.subheader("log dine træningssessioner")
 
@@ -48,5 +59,6 @@ if gem:
     """, (valgt_ovelse, str(dato), kg, reps))
     forbindelse.commit()
     st.rerun()
+
 
     
