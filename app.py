@@ -35,4 +35,9 @@ with st.form("ny_pr"):
     gem = st.form_submit_button("Gem PR")
 
 if gem:
-    st.write("Du valgte:", valgt_ovelse, dato, kg, reps)
+    forbindelse.execute("""
+    INSERT INTO log (ovelse_id, dato, kg, reps)
+    VALUES ((SELECT id FROM ovelser WHERE navn = ?), ?, ?, ?)
+    """, (valgt_ovelse, str(dato), kg, reps))
+    forbindelse.commit()
+    st.rerun()
