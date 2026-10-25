@@ -26,3 +26,13 @@ GROUP BY log.ovelse_id;
 st.dataframe(pr, hide_index=True)
 
 st.subheader("log dine træningssessioner")
+
+with st.form("ny_pr"):
+    valgt_ovelse = st.selectbox("Øvelse", ovelser["navn"])
+    dato = st.date_input("Dato")
+    kg = st.number_input("Kg", min_value=0.0, step=2.5)
+    reps = st.number_input("Reps", min_value=0, step=1)
+    gem = st.form_submit_button("Gem PR")
+
+if gem:
+    st.write("Du valgte:", valgt_ovelse, dato, kg, reps)
