@@ -16,14 +16,21 @@ ovelser = pd.read_sql_query("SELECT dag, navn, muskelgruppe, saet, rep_min, rep_
 
 st.dataframe(ovelser, hide_index=True) # behøver ikke vise 0,1,2, altså tal på rækkerne 
 
+
+#for at lave en 21 dages reminder skal vi kunne ændre vores dato som en tekststreng til at kunne arbejde med det matematisk
+    #CAST konverter til specific datatype
+    # vi anveder julianday('now') = dagens dato som tal, da vi  man kan ikke bare skrive '2026-10-25' - '2026-10-14'. Det er tekst, og tekst kan man ikke trække fra hinanden.
+
 st.subheader("Nuværende PR")
 pr = pd.read_sql_query("""
-SELECT ovelser.navn, MAX(log.dato) AS seneste_test, log.kg
+SELECT ovelser.navn, MAX(log.dato) AS seneste_test, log.kg, CAST(julianday('now') - julianday(MAX(log.dato)) AS INTEGER) AS dage_siden
 FROM log
 JOIN ovelser ON ovelser.id = log.ovelse_id
-GROUP BY log.ovelse_id;
+GROUP BY log.ovelse_id
+;
 """, forbindelse)
 st.dataframe(pr, hide_index=True)
+
 
 st.subheader("log dine træningssessioner")
 
@@ -41,3 +48,5 @@ if gem:
     """, (valgt_ovelse, str(dato), kg, reps))
     forbindelse.commit()
     st.rerun()
+
+    
