@@ -20,7 +20,17 @@ fane_program, fane_pr, fane_udvikling, fane_log = st.tabs(["Program", "PR", "Udv
 # Fane 1: træningsprogrammet
 with fane_program:
     st.subheader("træningsprogram 3 dage split")
-    st.dataframe(ovelser, hide_index=True) # behøver ikke vise 0,1,2, altså tal på rækkerne 
+    st.dataframe(
+        ovelser,
+        hide_index=True, # behøver ikke vise 0,1,2, altså tal på rækkerne
+        column_config={
+            "dag":"Dag",
+            "navn": "Øvelse",
+            "saet": "Sæt",
+            "rep_min": "Min. reps",
+            "rep_max": "Maks. reps",
+        },
+    )
 
 # Fane 2: nuværende PR og reminder
 with fane_pr:
@@ -36,7 +46,16 @@ with fane_pr:
     GROUP BY log.ovelse_id
     ;
     """, forbindelse)
-    st.dataframe(pr, hide_index=True)
+    st.dataframe(
+        pr,
+        hide_index=True,
+        column_config={
+            "navn": "Øvelse",
+            "seneste_test": "Seneste PR forsøg",
+            "dage_siden": "Dage siden test",
+            "kg" : "KG"
+        },
+    )
 
     skal_testes = pr[pr["dage_siden"] >= REMINDER_DAGE]
 
@@ -63,7 +82,6 @@ with fane_udvikling:
     ORDER BY log.dato
     """, forbindelse, params=(valgt_graf_ovelse,))
 
-    # Tegn kg over tid
     # Vælg tidsniveau for x-aksen
     tidsniveau = st.selectbox("Vis pr.", ["Dag", "Uge", "Måned", "År"])
 
