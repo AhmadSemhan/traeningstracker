@@ -1,20 +1,21 @@
-import sqlite3
 import pandas as pd
 import streamlit as st
 import altair as alt
+from sqlalchemy import text  # NY: bruges til at skrive (INSERT) til databasen
 
 REMINDER_DAGE = 21
 
-forbindelse = sqlite3.connect("traening.db")
+# NY: Forbindelse til PostgreSQL i Supabase (oplysninger hentes fra .streamlit/secrets.toml)
+db = st.connection("postgresql", type="sql")
 
 st.title("Min træningstracker")
 st.write("velkommen til min træningstracker! Her kan du logge dine træningssessioner og holde styr på dine fremskridt.")
 st.write("Jeg er meget stolt over dette projekt, da det er mit første projekt, hvor jeg har brugt Python og Streamlit til at oprette en simpel webapplikation. Jeg håber, at du vil finde det nyttigt og inspirerende!")
 
 # Hent programmet øverst, fordi flere faner bruger det (Program, Udvikling og Log PR)
-ovelser = pd.read_sql_query("SELECT dag, navn, muskelgruppe, saet, rep_min, rep_max FROM ovelser", forbindelse)
+ovelser = db.query("SELECT dag, navn, muskelgruppe, saet, rep_min, rep_max FROM ovelser ORDER BY id", ttl=0)
 
-# NY: hver øvelse kun én gang (Preacher curl og Calf raises står på to dage)
+# hver øvelse kun én gang (Preacher curl og Calf raises står på to dage)
 ovelsesnavne = ovelser["navn"].unique()
 
 # Lav de fire faner
@@ -39,21 +40,25 @@ with fane_pr:
     #for at lave en 21 dages reminder skal vi kunne ændre vores dato som en tekststreng til at kunne arbejde med det matematisk
     #CAST konverter til specific datatype
     # vi anveder julianday('now') = dagens dato som tal, da vi  man kan ikke bare skrive '2026-10-25' - '2026-10-14'. Det er tekst, og tekst kan man ikke trække fra hinanden.
+    # NY: i PostgreSQL er dato en rigtig DATE, så CURRENT_DATE - dato giver direkte antal dage
 
     st.subheader("Nuværende PR")
-    # NY: GROUP BY navn, så samme øvelse på to dage giver én PR
-    pr = pd.read_sql_query("""
-    SELECT ovelser.navn, MAX(log.dato) AS seneste_test, log.kg, CAST(julianday('now') - julianday(MAX(log.dato)) AS INTEGER) AS dage_siden
+    # NY: DISTINCT ON = behold kun nyeste række pr. øvelse (erstatter SQLites MAX-trick)
+    pr = db.query("""
+    SELECT DISTINCT ON (ovelser.navn)
+           ovelser.navn,
+           log.dato AS seneste_test,
+           log.kg,
+           CURRENT_DATE - log.dato AS dage_siden
     FROM log
     JOIN ovelser ON ovelser.id = log.ovelse_id
-    GROUP BY ovelser.navn
-    ;
-    """, forbindelse)
+    ORDER BY ovelser.navn, log.dato DESC
+    """, ttl=0)
 
     # Kun øvelser med kg
     styrke_pr = pr[pr["kg"].notna()]
 
-    # NY: tom log = ingen kort, vis en besked i stedet
+    # tom log = ingen kort, vis en besked i stedet
     if styrke_pr.empty:
         st.info("Ingen PR'er endnu. Log din første under fanen Log PR.")
     else:
@@ -89,18 +94,19 @@ with fane_pr:
 with fane_udvikling:
     # Graf: vælg en øvelse og se udviklingen i kg over tid
     st.subheader("Udvikling over tid")
-    valgt_graf_ovelse = st.selectbox("Vælg øvelse", ovelsesnavne)  # NY: ovelsesnavne
+    valgt_graf_ovelse = st.selectbox("Vælg øvelse", ovelsesnavne)
 
     # Hent alle tests for den valgte øvelse, ældste først
-    historik = pd.read_sql_query("""
+    # NY: :navn i stedet for ?, og params som dictionary
+    historik = db.query("""
     SELECT log.dato, log.kg
     FROM log
     JOIN ovelser ON ovelser.id = log.ovelse_id
-    WHERE ovelser.navn = ?
+    WHERE ovelser.navn = :navn
     ORDER BY log.dato
-    """, forbindelse, params=(valgt_graf_ovelse,))
+    """, params={"navn": valgt_graf_ovelse}, ttl=0)
 
-    # NY: ingen tests endnu = ingen graf
+    # ingen tests endnu = ingen graf
     if historik.empty:
         st.info("Ingen tests for denne øvelse endnu.")
     else:
@@ -123,24 +129,25 @@ with fane_udvikling:
             x=alt.X("dato:T", timeUnit=tidsenheder[tidsniveau], title=tidsniveau),
             y=alt.Y("max(kg):Q", title="Kg", scale=alt.Scale(domainMin=y_start, zero=False)),
         )
-        st.altair_chart(graf, width="stretch")  # NY: erstatter use_container_width
+        st.altair_chart(graf, width="stretch")
 
 # Fane 4: log ny PR
 with fane_log:
     st.subheader("log dine træningssessioner")
 
     with st.form("ny_pr"):
-        valgt_ovelse = st.selectbox("Øvelse", ovelsesnavne)  # NY: ovelsesnavne
+        valgt_ovelse = st.selectbox("Øvelse", ovelsesnavne)
         dato = st.date_input("Dato")
         kg = st.number_input("Kg", min_value=0.0, step=2.5)
         reps = st.number_input("Reps", min_value=0, step=1)
         gem = st.form_submit_button("Gem PR")
 
     if gem:
-        # NY: LIMIT 1, fordi samme navn kan stå på flere dage
-        forbindelse.execute("""
-        INSERT INTO log (ovelse_id, dato, kg, reps)
-        VALUES ((SELECT id FROM ovelser WHERE navn = ? LIMIT 1), ?, ?, ?)
-        """, (valgt_ovelse, str(dato), kg, reps))
-        forbindelse.commit()
+        # NY: åbn en session, udfør INSERT med navngivne pladsholdere, og commit
+        with db.session as session:
+            session.execute(text("""
+            INSERT INTO log (ovelse_id, dato, kg, reps)
+            VALUES ((SELECT id FROM ovelser WHERE navn = :navn LIMIT 1), :dato, :kg, :reps)
+            """), {"navn": valgt_ovelse, "dato": dato, "kg": kg, "reps": reps})
+            session.commit()
         st.rerun()
