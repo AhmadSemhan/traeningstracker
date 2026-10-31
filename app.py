@@ -14,6 +14,9 @@ st.write("Jeg er meget stolt over dette projekt, da det er mit første projekt, 
 # Hent programmet øverst, fordi flere faner bruger det (Program, Udvikling og Log PR)
 ovelser = pd.read_sql_query("SELECT dag, navn, muskelgruppe, saet, rep_min, rep_max FROM ovelser", forbindelse)
 
+# NY: hver øvelse kun én gang (Preacher curl og Calf raises står på to dage)
+ovelsesnavne = ovelser["navn"].unique()
+
 # Lav de fire faner
 fane_program, fane_pr, fane_udvikling, fane_log = st.tabs(["Program", "PR", "Udvikling", "Log PR"])
 
@@ -24,7 +27,6 @@ with fane_program:
         ovelser,
         hide_index=True, # behøver ikke vise 0,1,2, altså tal på rækkerne
         column_config={
-            "dag":"Dag",
             "navn": "Øvelse",
             "saet": "Sæt",
             "rep_min": "Min. reps",
@@ -39,34 +41,40 @@ with fane_pr:
     # vi anveder julianday('now') = dagens dato som tal, da vi  man kan ikke bare skrive '2026-10-25' - '2026-10-14'. Det er tekst, og tekst kan man ikke trække fra hinanden.
 
     st.subheader("Nuværende PR")
+    # NY: GROUP BY navn, så samme øvelse på to dage giver én PR
     pr = pd.read_sql_query("""
     SELECT ovelser.navn, MAX(log.dato) AS seneste_test, log.kg, CAST(julianday('now') - julianday(MAX(log.dato)) AS INTEGER) AS dage_siden
     FROM log
     JOIN ovelser ON ovelser.id = log.ovelse_id
-    GROUP BY log.ovelse_id
+    GROUP BY ovelser.navn
     ;
     """, forbindelse)
 
-    # Kun øvelser med kg (cardio har ingen vægt)
+    # Kun øvelser med kg
     styrke_pr = pr[pr["kg"].notna()]
 
-    # Ét KPI-kort pr. øvelse, side om side
-    kolonner = st.columns(len(styrke_pr))
-    for kolonne, raekke in zip(kolonner, styrke_pr.itertuples()):
-        with kolonne:
-            st.metric(raekke.navn, f"{raekke.kg} kg")
+    # NY: tom log = ingen kort, vis en besked i stedet
+    if styrke_pr.empty:
+        st.info("Ingen PR'er endnu. Log din første under fanen Log PR.")
+    else:
+        # Ét KPI-kort pr. øvelse, side om side
+        kolonner = st.columns(len(styrke_pr))
+        for kolonne, raekke in zip(kolonner, styrke_pr.itertuples()):
+            with kolonne:
+                st.metric(raekke.navn, f"{raekke.kg} kg")
 
-    # Detaljer i tabel under kortene
-    st.dataframe(
-        pr,
-        hide_index=True,
-        column_config={
-            "navn": "Øvelse",
-            "seneste_test": "Seneste PR forsøg",
-            "dage_siden": "Dage siden test",
-            "kg": "Kg",
-        },
-    )
+        # Detaljer i tabel under kortene
+        st.dataframe(
+            pr,
+            hide_index=True,
+            column_config={
+                "navn": "Øvelse",
+                "seneste_test": "Seneste PR forsøg",
+                "dage_siden": "Dage siden test",
+                "kg": "Kg",
+            },
+        )
+
     skal_testes = pr[pr["dage_siden"] >= REMINDER_DAGE]
 
     st.subheader("Øvelser der venter på ny PR-test")
@@ -81,7 +89,7 @@ with fane_pr:
 with fane_udvikling:
     # Graf: vælg en øvelse og se udviklingen i kg over tid
     st.subheader("Udvikling over tid")
-    valgt_graf_ovelse = st.selectbox("Vælg øvelse", ovelser["navn"])
+    valgt_graf_ovelse = st.selectbox("Vælg øvelse", ovelsesnavne)  # NY: ovelsesnavne
 
     # Hent alle tests for den valgte øvelse, ældste først
     historik = pd.read_sql_query("""
@@ -92,42 +100,47 @@ with fane_udvikling:
     ORDER BY log.dato
     """, forbindelse, params=(valgt_graf_ovelse,))
 
-    # Vælg tidsniveau for x-aksen
-    tidsniveau = st.selectbox("Vis pr.", ["Dag", "Uge", "Måned", "År"])
+    # NY: ingen tests endnu = ingen graf
+    if historik.empty:
+        st.info("Ingen tests for denne øvelse endnu.")
+    else:
+        # Vælg tidsniveau for x-aksen
+        tidsniveau = st.selectbox("Vis pr.", ["Dag", "Uge", "Måned", "År"])
 
-    # Oversæt valget til Altairs eget ord for tidsniveauet
-    tidsenheder = {
-        "Dag": "yearmonthdate",
-        "Uge": "yearweek",
-        "Måned": "yearmonth",
-        "År": "year",
-    }
+        # Oversæt valget til Altairs eget ord for tidsniveauet
+        tidsenheder = {
+            "Dag": "yearmonthdate",
+            "Uge": "yearweek",
+            "Måned": "yearmonth",
+            "År": "year",
+        }
 
-    # Vælg selv, hvor y-aksen skal starte
-    y_start = st.number_input("Y-aksen starter ved (kg)", min_value=0.0, value=0.0, step=5.0)
+        # Vælg selv, hvor y-aksen skal starte
+        y_start = st.number_input("Y-aksen starter ved (kg)", min_value=0.0, value=0.0, step=5.0)
 
-    # Tegn bedste kg pr. periode med Altair
-    graf = alt.Chart(historik).mark_line(point=True, clip=True).encode(
-        x=alt.X("dato:T", timeUnit=tidsenheder[tidsniveau], title=tidsniveau),
-        y=alt.Y("max(kg):Q", title="Kg", scale=alt.Scale(domainMin=y_start, zero=False)),
-    )
-    st.altair_chart(graf, use_container_width=True)
+        # Tegn bedste kg pr. periode med Altair
+        graf = alt.Chart(historik).mark_line(point=True, clip=True).encode(
+            x=alt.X("dato:T", timeUnit=tidsenheder[tidsniveau], title=tidsniveau),
+            y=alt.Y("max(kg):Q", title="Kg", scale=alt.Scale(domainMin=y_start, zero=False)),
+        )
+        st.altair_chart(graf, width="stretch")  # NY: erstatter use_container_width
 
 # Fane 4: log ny PR
 with fane_log:
     st.subheader("log dine træningssessioner")
 
     with st.form("ny_pr"):
-        valgt_ovelse = st.selectbox("Øvelse", ovelser["navn"])
+        valgt_ovelse = st.selectbox("Øvelse", ovelsesnavne)  # NY: ovelsesnavne
         dato = st.date_input("Dato")
         kg = st.number_input("Kg", min_value=0.0, step=2.5)
         reps = st.number_input("Reps", min_value=0, step=1)
         gem = st.form_submit_button("Gem PR")
 
     if gem:
+        # NY: LIMIT 1, fordi samme navn kan stå på flere dage
         forbindelse.execute("""
         INSERT INTO log (ovelse_id, dato, kg, reps)
-        VALUES ((SELECT id FROM ovelser WHERE navn = ?), ?, ?, ?)
+        VALUES ((SELECT id FROM ovelser WHERE navn = ? LIMIT 1), ?, ?, ?)
         """, (valgt_ovelse, str(dato), kg, reps))
         forbindelse.commit()
         st.rerun()
