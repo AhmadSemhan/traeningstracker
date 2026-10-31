@@ -61,4 +61,18 @@ if gem:
     st.rerun()
 
 
-    
+# Graf: vælg en øvelse og se udviklingen i kg over tid
+st.subheader("Udvikling over tid")
+valgt_graf_ovelse = st.selectbox("Vælg øvelse", ovelser["navn"])
+
+# Hent alle tests for den valgte øvelse, ældste først
+historik = pd.read_sql_query("""
+SELECT log.dato, log.kg
+FROM log
+JOIN ovelser ON ovelser.id = log.ovelse_id
+WHERE ovelser.navn = ?
+ORDER BY log.dato
+""", forbindelse, params=(valgt_graf_ovelse,))
+
+# Tegn kg over tid
+st.line_chart(historik, x="dato", y="kg")
