@@ -46,6 +46,17 @@ with fane_pr:
     GROUP BY log.ovelse_id
     ;
     """, forbindelse)
+
+    # Kun øvelser med kg (cardio har ingen vægt)
+    styrke_pr = pr[pr["kg"].notna()]
+
+    # Ét KPI-kort pr. øvelse, side om side
+    kolonner = st.columns(len(styrke_pr))
+    for kolonne, raekke in zip(kolonner, styrke_pr.itertuples()):
+        with kolonne:
+            st.metric(raekke.navn, f"{raekke.kg} kg")
+
+    # Detaljer i tabel under kortene
     st.dataframe(
         pr,
         hide_index=True,
@@ -53,10 +64,9 @@ with fane_pr:
             "navn": "Øvelse",
             "seneste_test": "Seneste PR forsøg",
             "dage_siden": "Dage siden test",
-            "kg" : "KG"
+            "kg": "Kg",
         },
     )
-
     skal_testes = pr[pr["dage_siden"] >= REMINDER_DAGE]
 
     st.subheader("Øvelser der venter på ny PR-test")
